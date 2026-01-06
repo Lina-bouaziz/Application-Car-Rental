@@ -1,202 +1,183 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Script de parsing et d'importation des données de voitures
-depuis CarRentalData.csv vers PostgreSQL
+Script d'importation - 200 voitures avec images SVG
 """
 
 import psycopg2
 import pandas as pd
 import sys
+import os
 
-# ============================================
-# Configuration de la base de données
-# ============================================
 DB_CONFIG = {
     'host': 'postgres',
     'database': 'l3info_77',
     'user': 'l3info_77',
-    'password': 'L3INFO_77'
-    }   
+    'password': 'L3INFO_77'  # À MODIFIER
+}
 
 def connect_db():
-    """Connexion à la base de données PostgreSQL"""
     try:
         conn = psycopg2.connect(**DB_CONFIG)
-        print("✅ Connexion à PostgreSQL réussie")
+        print("✅ Connexion PostgreSQL réussie")
         return conn
     except Exception as e:
-        print(f"❌ Erreur de connexion : {e}")
+        print(f"❌ Erreur connexion : {e}")
         sys.exit(1)
 
 def parse_csv(filename):
-    """Parse le fichier CSV et retourne un DataFrame pandas"""
     try:
         df = pd.read_csv(filename)
-        print(f"✅ Fichier CSV chargé : {len(df)} lignes")
+        print(f"✅ CSV chargé : {len(df)} lignes")
         return df
     except Exception as e:
-        print(f"❌ Erreur lors du chargement du CSV : {e}")
+        print(f"❌ Erreur CSV : {e}")
         sys.exit(1)
 
-def clean_data(df):
-    """Nettoie les données avant insertion"""
-    # Supprimer les lignes avec des valeurs manquantes essentielles
+def select_200_cars(df):
+    """Sélectionne 200 voitures équilibrées"""
     df = df.dropna(subset=['vehicle.make', 'vehicle.model', 'rate.daily'])
-    
-    # Remplacer les valeurs manquantes
     df['rating'] = df['rating'].fillna(0)
-    df['reviewCount'] = df['reviewCount'].fillna(0)
-    df['location.latitude'] = df['location.latitude'].fillna(0)
-    df['location.longitude'] = df['location.longitude'].fillna(0)
-    
-    # Convertir les types
     df['vehicle.year'] = df['vehicle.year'].astype(int)
-    df['owner.id'] = df['owner.id'].astype(int)
-    df['reviewCount'] = df['reviewCount'].astype(int)
     
-    print(f"✅ Données nettoyées : {len(df)} lignes valides")
-    return df
+    # Top 10 marques
+    top_makes = df['vehicle.make'].value_counts().head(10).index.tolist()
+    
+    selected = []
+    for make in top_makes:
+        make_df = df[df['vehicle.make'] == make].sort_values('rating', ascending=False).head(20)
+        selected.append(make_df)
+    
+    result = pd.concat(selected).head(200)
+    print(f"✅ 200 voitures sélectionnées")
+    return result
 
-def insert_voitures(conn, df):
-    """Insère les voitures dans la table Voitures"""
+def generate_svg(make, model, vehicle_type, path):
+    """Génère une image SVG colorée selon le type"""
+    colors = {
+        'car': '#3498db',    # Bleu
+        'suv': '#e74c3c',    # Rouge  
+        'truck': '#f39c12',  # Orange
+        'van': '#9b59b6'     # Violet
+    }
+    color = colors.get(vehicle_type, '#95a5a6')
+    
+    svg = f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg width="120" height="80" xmlns="http://www.w3.org/2000/svg">
+  <rect width="120" height="80" fill="#ffffff"/>
+  <rect x="15" y="35" width="90" height="25" fill="{color}" rx="4"/>
+  <path d="M 32 35 L 40 22 L 80 22 L 88 35 Z" fill="{color}"/>
+  <rect x="42" y="25" width="16" height="8" fill="#e3f2fd" opacity="0.8"/>
+  <rect x="62" y="25" width="16" height="8" fill="#e3f2fd" opacity="0.8"/>
+  <circle cx="32" cy="60" r="7" fill="#34495e"/>
+  <circle cx="88" cy="60" r="7" fill="#34495e"/>
+  <circle cx="32" cy="60" r="3" fill="#7f8c8d"/>
+  <circle cx="88" cy="60" r="3" fill="#7f8c8d"/>
+  <rect x="100" y="42" width="3" height="5" fill="#ffd700" rx="1"/>
+  <text x="60" y="72" font-family="Arial" font-size="8" font-weight="bold" fill="#2c3e50" text-anchor="middle">{make[:10]}</text>
+  <text x="60" y="78" font-family="Arial" font-size="6" fill="#7f8c8d" text-anchor="middle">{model[:15]}</text>
+</svg>'''
+    
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(svg)
+
+def insert_voitures(conn, df, images_dir):
     cursor = conn.cursor()
     
-    insert_query = """
+    query = """
     INSERT INTO Voitures 
-    (make, model, vehicle_type, year, fuel_type, daily_rate, owner_id, 
-     city, state, country, latitude, longitude, rating, review_count)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    (make, model, vehicle_type, year, fuel_type, daily_rate, 
+     city, state, rating, image_path)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
     
     inserted = 0
-    errors = 0
     
-    for index, row in df.iterrows():
+    for idx, row in df.iterrows():
         try:
-            cursor.execute(insert_query, (
-                row['vehicle.make'],
-                row['vehicle.model'],
-                row['vehicle.type'],
-                row['vehicle.year'],
-                row['fuelType'],
-                row['rate.daily'],
-                row['owner.id'],
-                row['location.city'],
-                row['location.state'],
-                row['location.country'],
-                row['location.latitude'],
-                row['location.longitude'],
-                row['rating'],
-                row['reviewCount']
-            ))
-            inserted += 1 
+            safe_make = row['vehicle.make'].replace(' ', '_').replace('/', '_')
+            safe_model = row['vehicle.model'].replace(' ', '_').replace('/', '_')
+            img_file = f"{safe_make}_{safe_model}_{idx}.svg"
+            img_path = os.path.join(images_dir, img_file)
             
-            # Afficher la progression tous les 500 enregistrements
-            if inserted % 500 == 0:
+            generate_svg(row['vehicle.make'], row['vehicle.model'], 
+                        row['vehicle.type'], img_path)
+            
+            cursor.execute(query, (
+                row['vehicle.make'], row['vehicle.model'], row['vehicle.type'],
+                row['vehicle.year'], row['fuelType'], row['rate.daily'],
+                row['location.city'], row['location.state'],
+                row['rating'], img_path
+            ))
+            inserted += 1
+            
+            if inserted % 50 == 0:
                 print(f"  ⏳ {inserted} voitures insérées...")
-                
         except Exception as e:
-            errors += 1
-            if errors <= 5:  # Afficher seulement les 5 premières erreurs
-                print(f"  ⚠️ Erreur ligne {index}: {e}")
+            print(f"  ⚠️ Erreur ligne {idx}: {e}")
     
     conn.commit()
     cursor.close()
-    
-    print(f"✅ Insertion terminée : {inserted} voitures insérées, {errors} erreurs")
+    print(f"✅ {inserted} voitures + images créées")
     return inserted
 
-def create_sample_users(conn):
-    """Crée quelques utilisateurs de test"""
+def create_users(conn):
     cursor = conn.cursor()
-    
     users = [
         ('admin', 'admin123', 'admin@location.com'),
         ('alice', 'alice123', 'alice@example.com'),
-        ('bob', 'bob123', 'bob@example.com'),
-        ('charlie', 'charlie123', 'charlie@example.com')
+        ('bob', 'bob123', 'bob@example.com')
     ]
     
-    insert_query = """
-    INSERT INTO Users (username, password, email)
-    VALUES (%s, %s, %s)
-    ON CONFLICT (username) DO NOTHING
-    """
-    
     for user in users:
-        cursor.execute(insert_query, user)
+        cursor.execute(
+            "INSERT INTO Users (username, password, email) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+            user
+        )
     
     conn.commit()
     cursor.close()
-    print(f"✅ {len(users)} utilisateurs de test créés")
+    print(f"✅ {len(users)} utilisateurs créés")
 
-def display_stats(conn):
-    """Affiche des statistiques sur les données importées"""
+def stats(conn):
     cursor = conn.cursor()
-    
-    # Nombre de voitures
     cursor.execute("SELECT COUNT(*) FROM Voitures")
-    nb_voitures = cursor.fetchone()[0]
-    
-    # Nombre d'utilisateurs
-    cursor.execute("SELECT COUNT(*) FROM Users")
-    nb_users = cursor.fetchone()[0]
-    
-    # Marques les plus représentées
-    cursor.execute("""
-        SELECT make, COUNT(*) as count 
-        FROM Voitures 
-        GROUP BY make 
-        ORDER BY count DESC 
-        LIMIT 5
-    """)
+    nb_cars = cursor.fetchone()[0]
+    cursor.execute("SELECT make, COUNT(*) FROM Voitures GROUP BY make ORDER BY COUNT(*) DESC LIMIT 5")
     top_makes = cursor.fetchall()
-    
-    # Prix moyen
     cursor.execute("SELECT AVG(daily_rate) FROM Voitures")
     avg_price = cursor.fetchone()[0]
-    
     cursor.close()
     
     print("\n" + "="*50)
-    print("📊 STATISTIQUES DE LA BASE DE DONNÉES")
+    print("📊 STATISTIQUES")
     print("="*50)
-    print(f"🚗 Nombre de voitures : {nb_voitures}")
-    print(f"👥 Nombre d'utilisateurs : {nb_users}")
-    print(f"💰 Prix moyen par jour : ${avg_price:.2f}")
-    print(f"\n🏆 Top 5 des marques :")
+    print(f"🚗 Voitures : {nb_cars}")
+    print(f"💰 Prix moyen : ${avg_price:.2f}/jour")
+    print(f"🏆 Top marques :")
     for make, count in top_makes:
-        print(f"   - {make}: {count} voitures")
+        print(f"   - {make}: {count}")
     print("="*50 + "\n")
 
 def main():
-    """Fonction principale"""
     print("\n" + "="*50)
-    print("🚗 IMPORTATION DES DONNÉES DE LOCATION DE VOITURES")
+    print("🚗 IMPORTATION 200 VOITURES + IMAGES")
     print("="*50 + "\n")
     
-    # 1. Connexion à la base de données
+    images_dir = 'images'
+    if not os.path.exists(images_dir):
+        os.makedirs(images_dir)
+        print(f"✅ Dossier '{images_dir}/' créé")
+    
     conn = connect_db()
-    
-    # 2. Parser le fichier CSV
     df = parse_csv('CarRentalData.csv')
-    
-    # 3. Nettoyer les données
-    df = clean_data(df)
-    
-    # 4. Insérer les voitures
-    insert_voitures(conn, df)
-    
-    # 5. Créer des utilisateurs de test
-    create_sample_users(conn)
-    
-    # 6. Afficher les statistiques
-    display_stats(conn)
-    
-    # 7. Fermer la connexion
+    df = select_200_cars(df)
+    insert_voitures(conn, df, images_dir)
+    create_users(conn)
+    stats(conn)
     conn.close()
-    print("✅ Importation terminée avec succès !\n")
+    
+    print("✅ Import terminé !\n")
 
 if __name__ == "__main__":
     main()
