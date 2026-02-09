@@ -13,25 +13,25 @@ DB_CONFIG = {
     'host': 'postgres',
     'database': 'l3info_77',
     'user': 'l3info_77',
-    'password': 'L3INFO_77'  # À MODIFIER
+    'password': 'L3INFO_77' 
 }
 
 def connect_db():
     try:
         conn = psycopg2.connect(**DB_CONFIG)
-        print("✅ Connexion PostgreSQL réussie")
+        print(" Connexion PostgreSQL réussie")
         return conn
     except Exception as e:
-        print(f"❌ Erreur connexion : {e}")
+        print(f" Erreur connexion : {e}")
         sys.exit(1)
 
 def parse_csv(filename):
     try:
         df = pd.read_csv(filename)
-        print(f"✅ CSV chargé : {len(df)} lignes")
+        print(f" CSV chargé : {len(df)} lignes")
         return df
     except Exception as e:
-        print(f"❌ Erreur CSV : {e}")
+        print(f" Erreur CSV : {e}")
         sys.exit(1)
 
 def select_200_cars(df):
@@ -49,7 +49,7 @@ def select_200_cars(df):
         selected.append(make_df)
     
     result = pd.concat(selected).head(200)
-    print(f"✅ 200 voitures sélectionnées")
+    print(f"200 voitures sélectionnées")
     return result
 
 def generate_svg(make, model, vehicle_type, path):
@@ -112,13 +112,13 @@ def insert_voitures(conn, df, images_dir):
             inserted += 1
             
             if inserted % 50 == 0:
-                print(f"  ⏳ {inserted} voitures insérées...")
+                print(f"   {inserted} voitures insérées...")
         except Exception as e:
-            print(f"  ⚠️ Erreur ligne {idx}: {e}")
+            print(f"  Erreur ligne {idx}: {e}")
     
     conn.commit()
     cursor.close()
-    print(f"✅ {inserted} voitures + images créées")
+    print(f"{inserted} voitures + images créées")
     return inserted
 
 def create_users(conn):
@@ -137,7 +137,7 @@ def create_users(conn):
     
     conn.commit()
     cursor.close()
-    print(f"✅ {len(users)} utilisateurs créés")
+    print(f" {len(users)} utilisateurs créés")
 
 def stats(conn):
     cursor = conn.cursor()
@@ -150,7 +150,7 @@ def stats(conn):
     cursor.close()
     
     print("\n" + "="*50)
-    print("📊 STATISTIQUES")
+    print(" STATISTIQUES")
     print("="*50)
     print(f"🚗 Voitures : {nb_cars}")
     print(f"💰 Prix moyen : ${avg_price:.2f}/jour")
@@ -161,13 +161,13 @@ def stats(conn):
 
 def main():
     print("\n" + "="*50)
-    print("🚗 IMPORTATION 200 VOITURES + IMAGES")
+    print(" IMPORTATION 200 VOITURES + IMAGES")
     print("="*50 + "\n")
     
     images_dir = 'images'
     if not os.path.exists(images_dir):
         os.makedirs(images_dir)
-        print(f"✅ Dossier '{images_dir}/' créé")
+        print(f" Dossier '{images_dir}/' créé")
     
     conn = connect_db()
     df = parse_csv('CarRentalData.csv')
@@ -177,7 +177,7 @@ def main():
     stats(conn)
     conn.close()
     
-    print("✅ Import terminé !\n")
+    print(" Import terminé !\n")
 
 if __name__ == "__main__":
     main()

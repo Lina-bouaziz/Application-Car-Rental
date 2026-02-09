@@ -24,7 +24,7 @@ DB_CONFIG = {
     'host': 'postgres',
     'database': 'l3info_77',
     'user': 'l3info_77',
-    'password': 'L3INFO_77'  #compte salima
+    'password': 'L3INFO_77'  
 }
 
 class Database:
